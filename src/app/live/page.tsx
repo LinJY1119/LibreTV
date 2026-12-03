@@ -50,7 +50,7 @@ function LiveContent() {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const volumeBoost = useAppStore((s) => s.volumeBoost);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
-  const { verified } = useAuth();
+  const { verified, openLogin } = useAuth();
   const [copied, setCopied] = useState(false);
   // 移动端频道抽屉开合
   const [listOpen, setListOpen] = useState(false);
@@ -210,8 +210,11 @@ function LiveContent() {
     return (
       <div className="min-h-screen flex flex-col">
         <Header />
-        <div className="flex-1 flex items-center justify-center">
-          <p className="text-faint text-sm">等待访问验证...</p>
+        <div className="flex-1 flex flex-col items-center justify-center gap-3 px-4">
+          <p className="text-faint text-sm">需要访问密码才能观看直播</p>
+          <button type="button" className="btn-primary btn-sm" onClick={openLogin}>
+            输入访问密码
+          </button>
         </div>
       </div>
     );

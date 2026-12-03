@@ -11,7 +11,14 @@ export async function POST(req: Request) {
     );
   }
 
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip') || 'unknown';
+  // X-Forwarded-For 的第一段完全由客户端控制，拿它当限流键等于把限流交给攻击者：
+  // 每次换个假头就是一份新配额。反向代理会把真实来源追加到末尾，取最后一段；
+  // 同时优先使用代理写入的 X-Real-IP。
+  const forwarded = req.headers.get('x-forwarded-for');
+  const ip =
+    req.headers.get('x-real-ip')?.trim() ||
+    forwarded?.split(',').map((v) => v.trim()).filter(Boolean).pop() ||
+    'unknown';
   if (!checkRateLimit(ip)) {
     return NextResponse.json(
       { success: false, error: '尝试次数过多，请 10 分钟后再试' },

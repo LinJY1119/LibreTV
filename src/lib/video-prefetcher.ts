@@ -213,7 +213,7 @@ export class VideoPrefetcher {
 
     let parsed: ParsedPlaylist;
     try {
-      parsed = await parseM3u8Playlist(options.m3u8Url);
+      parsed = await parseM3u8Playlist(options.m3u8Url, 0, undefined, { signal: this.abort.signal });
     } catch (err) {
       if (generation !== this.generation) return;
       this.setState({

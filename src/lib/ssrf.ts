@@ -67,7 +67,15 @@ export async function isBlockedByDNS(urlString: string): Promise<boolean> {
     const result = await dns.lookup(hostname, { all: true });
     return result.some((r) => isPrivateIP(r.address));
   } catch {
-    return false; // 解析失败不阻断，交给后续请求处理
+    // 直连模式下连接层 safeLookup 还会再校验一次，这里放行以容忍偶发解析失败。
+    // 但走 HTTP 代理时连接层校验整层失效，应用层是唯一防线：此时解析失败必须
+    // 按「不可信」处理（fail-closed），否则 DNS 抖动/投毒即可绕过内网拦截。
+    try {
+      const host = stripBrackets(new URL(urlString).hostname);
+      return getUpstreamProxyUrl() !== null && !isNoProxyHost(host);
+    } catch {
+      return true;
+    }
   }
 }
 

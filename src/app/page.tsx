@@ -353,6 +353,23 @@ function HomeContent() {
               </>
             ) : isSearching ? (
               <ResultsSkeleton />
+            ) : searchQuery.isError ? (
+              // 请求失败 ≠ 没有片源：两者文案必须分开，否则服务故障会被误判成「搜不到」
+              <EmptyState
+                icon="search"
+                title="搜索失败"
+                description={
+                  searchQuery.error instanceof Error
+                    ? `请求未完成：${searchQuery.error.message}`
+                    : '网络或服务异常，请稍后重试'
+                }
+                className="!py-16"
+                action={
+                  <button className="btn-ghost btn-sm" onClick={() => void searchQuery.refetch()}>
+                    重试
+                  </button>
+                }
+              />
             ) : (
               <EmptyState
                 icon="search"

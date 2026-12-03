@@ -59,7 +59,7 @@ function WatchContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const store = useAppStore();
-  const { verified } = useAuth();
+  const { verified, openLogin } = useAuth();
   const { toast } = useToast();
 
   const sourceKey = searchParams.get('source') || '';
@@ -264,9 +264,14 @@ function WatchContent() {
   const orderedEpisodes = reversed ? [...episodes].map((_, i) => episodes.length - 1 - i) : episodes.map((_, i) => i);
 
   if (!verified) {
+    // 直接打开分享链接时不会触发任何请求，401 事件也就永远不会派发；
+    // 没有手动入口就会永久停在「等待访问验证」。
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p className="text-faint text-sm">等待访问验证...</p>
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 px-4">
+        <p className="text-faint text-sm">需要访问密码才能播放</p>
+        <button type="button" className="btn-primary btn-sm" onClick={openLogin}>
+          输入访问密码
+        </button>
       </div>
     );
   }

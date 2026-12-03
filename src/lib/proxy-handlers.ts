@@ -94,10 +94,15 @@ export async function handleProxyRequest(req: Request, targetUrl: string): Promi
   let lastError: unknown = null;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     try {
-      const result = await fetchWithSafeRedirects(targetUrl, {
-        headers,
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      const result = await fetchWithSafeRedirects(
+        targetUrl,
+        // 客户端断开（切页/取消下载）时同步中断上游，避免连接与带宽泄漏
+        { headers, signal: req.signal },
+        // 耗时只覆盖「等到响应头」这一段。直接对 fetch 挂 AbortSignal.timeout 会
+        // 一直作用到响应体上，8 秒后把正在传输的 mp4 / 大分片从中间切断——
+        // 在线播放到一半黑屏、大文件下载失败都源于此。
+        { headerTimeoutMs: TIMEOUT_MS }
+      );
       response = result.res;
       finalUrl = result.finalUrl;
       lastError = null;

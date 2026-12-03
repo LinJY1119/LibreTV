@@ -564,6 +564,9 @@ export function PlayerShell({
       restoreInFlight = true;
       try {
         const saved = (await propsRef.current.getRestorePosition?.()) ?? 0;
+        // 期间已换集/换源：这次恢复结果属于上一集，直接丢弃，
+        // 否则会把新集拉到旧集的位置上
+        if (restoredRef.current || hlsRef.current !== hls || currentMediaUrlRef.current !== mediaUrl) return;
         const currentDuration = artRef.current?.duration || video.duration || duration;
         let prefetchAnchor = video.currentTime;
         if (saved > 10 && Number.isFinite(currentDuration) && saved < currentDuration - 2) {
@@ -696,6 +699,8 @@ export function PlayerShell({
       restoreInFlight = true;
       try {
         const saved = (await propsRef.current.getRestorePosition?.()) ?? 0;
+        // 投屏中换集同样可能晚到：地址已变就丢弃这次恢复
+        if (restoredRef.current || currentMediaUrlRef.current !== mediaUrl) return;
         const currentDuration = artRef.current?.duration || video.duration || duration;
         if (saved > 10 && Number.isFinite(currentDuration) && saved < currentDuration - 2) {
           if (artRef.current) artRef.current.currentTime = saved;

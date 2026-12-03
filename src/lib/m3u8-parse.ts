@@ -97,9 +97,14 @@ function parseAesConf(line: string): AesConf | undefined {
   return { method, uri, iv };
 }
 
+/** 单次清单请求的兜底超时：清单很小，15 秒还没拿到就当作不可用 */
+const MANIFEST_TIMEOUT_MS = 15_000;
+
 export interface ParseOptions {
   /** 剔除广告段（URL 特征的中插段 + 片头无特征插入段）；缺省 true */
   stripLeadAd?: boolean;
+  /** 调用方的取消信号：下载暂停/取消、预取切换时中断清单请求 */
+  signal?: AbortSignal;
 }
 
 /** 解析播放列表：master 递归选档，media 输出分片清单。fetch 失败 / 超限直接抛错由调用方降级 */
@@ -114,7 +119,10 @@ export async function parseM3u8Playlist(
   // 否则 new URL(相对分片, 相对基址) 抛错，segments[].url 就停留在相对形式，
   // 与 hls.js 按绝对清单地址解析出的同一个分片不再是同一个缓存 key
   const base = makeAbsolute(url, documentBaseURI());
-  const res = await fetch(base, { headers: { Accept: '*/*' } });
+  const signal = opts?.signal
+    ? AbortSignal.any([opts.signal, AbortSignal.timeout(MANIFEST_TIMEOUT_MS)])
+    : AbortSignal.timeout(MANIFEST_TIMEOUT_MS);
+  const res = await fetch(base, { headers: { Accept: '*/*' }, signal });
   if (!res.ok) throw new Error(`m3u8 拉取失败：HTTP ${res.status}`);
   // 剔除片头广告段要在统计时长/分片之前做，下载产物才不会带上广告
   const text = opts?.stripLeadAd === false ? await res.text() : stripAdGroups(await res.text());

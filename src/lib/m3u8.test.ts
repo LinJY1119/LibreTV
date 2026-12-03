@@ -309,3 +309,25 @@ describe('parseM3u8Playlist · 片头广告剔除', () => {
     expect(parsed.segments).toHaveLength(2);
   });
 });
+
+describe('parseM3u8Playlist · 取消与超时', () => {
+  it('外部 signal 取消时中断清单请求，不会一直挂起', async () => {
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      const signal = init?.signal;
+      if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+      return new Promise<Response>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const controller = new AbortController();
+    const pending = parseM3u8Playlist('https://cdn.example.com/a.m3u8', 0, undefined, {
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    await expect(pending).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});

@@ -84,6 +84,10 @@ const WINDOW_MS = 10 * 60 * 1000;
 
 export function checkRateLimit(ip: string): boolean {
   const now = Date.now();
+  // 大量伪造来源会把 Map 撑大；超过阈值时顺手清掉已过期的条目
+  if (attemptMap.size > 5000) {
+    for (const [key, value] of attemptMap) if (now > value.resetAt) attemptMap.delete(key);
+  }
   const entry = attemptMap.get(ip);
   if (!entry || now > entry.resetAt) {
     attemptMap.set(ip, { count: 1, resetAt: now + WINDOW_MS });
