@@ -128,3 +128,34 @@ describe('fetchUpstream 安全跳转', () => {
     expect(thrown).toBe(err);
   });
 });
+
+describe('fetchUpstream 重试', () => {
+  it('首次超时后重试使用新的超时信号，而不是复用已中止的那个', async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init?: RequestInit) => {
+        calls += 1;
+        if (calls === 1) {
+          // 第一次请求一直挂起，直到超时信号把它中止
+          return new Promise<Response>((_resolve, reject) => {
+            const signal = init?.signal;
+            if (signal?.aborted) {
+              reject(new DOMException('Aborted', 'AbortError'));
+              return;
+            }
+            signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {
+              once: true,
+            });
+          });
+        }
+        return Promise.resolve(new Response('ok', { status: 200 }));
+      })
+    );
+
+    const res = await fetchUpstream(PUBLIC_URL, { timeoutMs: 20, retries: 1 });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('ok');
+    expect(calls).toBe(2);
+  });
+});

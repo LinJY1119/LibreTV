@@ -152,13 +152,15 @@ export async function fetchUpstreamWithMeta(url: string, options: FetchOptions =
   const { timeoutMs = 8000, retries = 0, safeRedirects = true, allowPrivate = false, ...init } = options;
   // 与 fetchWithSafeRedirects 同一口径（#980）：连接层放行内网＝直播口径 + 部署开关
   const connectAllowPrivate = allowPrivate && allowLivePrivate();
-  // 外部 signal（调用方的总死线中断）与单次超时合并：任一触发即中断请求
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const signal = init.signal
-    ? AbortSignal.any([init.signal, timeoutSignal])
-    : timeoutSignal;
   let lastError: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
+    // 每次重试都要新建超时信号：AbortSignal.timeout 一旦触发就永久 aborted，
+    // 复用它会让「第一次超时之后的所有重试」立即失败，重试等于没设。
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    // 外部 signal（调用方的总死线中断）与本次超时合并：任一触发即中断请求
+    const signal = init.signal
+      ? AbortSignal.any([init.signal, timeoutSignal])
+      : timeoutSignal;
     try {
       if (!safeRedirects) {
         // 这条快捷路径不经过 fetchWithSafeRedirects 的逐跳预检，原本只靠连接层

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { guardRequest } from '@/lib/api-guard';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -121,6 +122,9 @@ function jsonResponse(payload: DanmakuPayload, matched: boolean): Response {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  // 与其余业务接口同一把尺子：未登录不得触发这条最长 60s、内部多轮上游检索的调用
+  const guarded = guardRequest(request);
+  if (guarded) return guarded;
   const sp = new URL(request.url).searchParams;
   const title = (sp.get('title') || '').trim();
   const index = Math.max(1, Math.min(1000, Number.parseInt(sp.get('index') || '1', 10) || 1));

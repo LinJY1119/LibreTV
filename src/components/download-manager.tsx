@@ -76,6 +76,21 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
     refresh();
   }, [refresh]);
 
+  // 刷新/重开页面后，上次残留的「下载中」任务已经没有运行句柄，
+  // 而调度器只捞 waiting——不归一就会永久卡在「下载中」，连暂停都没反应。
+  // 改成「已暂停」，用户点「继续」重选保存位置后即可从本地分片接着下。
+  useEffect(() => {
+    void (async () => {
+      const all = await db.downloads.toArray();
+      const stale = all.filter((t) => t.status === 'downloading');
+      if (stale.length === 0) return;
+      await Promise.all(
+        stale.map((t) => db.downloads.update(t.id, { status: 'paused', updatedAt: Date.now() }))
+      );
+      refresh();
+    })();
+  }, [refresh]);
+
   // 下载设置在挂载时读取：抽屉关闭时 header / 播放页也会派发入队事件，
   // 若只在打开抽屉时才读，关闭状态下加入的任务会漏掉用户的中转偏好
   useEffect(() => {
@@ -270,7 +285,8 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
       await updateEntry(entry.id, { status: 'paused' });
       return;
     }
-    if (entry.status === 'paused' || entry.status === 'waiting' || entry.status === 'error') {
+    // downloading 但拿不到句柄：状态漂移（例如刚刷新），同样按「已暂停」走恢复流程
+    if (entry.status === 'paused' || entry.status === 'waiting' || entry.status === 'error' || entry.status === 'downloading') {
       // 恢复：需要用户手势内重选保存目标（浏览器限制）
       try {
         const target = await pickSaveTarget(`${entry.title}.${entry.format.toLowerCase()}`);
@@ -286,7 +302,6 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
       }
       return;
     }
-    void handle; // downloading 且无 handle：状态漂移，等待调度器自愈
   };
 
   /**

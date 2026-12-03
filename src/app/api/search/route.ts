@@ -18,7 +18,12 @@ const SEARCH_CACHE_TTL = 60 * 1000;
 
 /** 缓存键：wd + 成人过滤 + 排序后的源地址集合（直接用完整字符串，避免哈希碰撞串缓存） */
 function searchCacheKey(wd: string, sources: SourceConfig[], filterAdult: boolean): string {
-  const urls = sources.map((s) => s.url.replace(/\/+$/, '')).sort().join('|');
+  // 必须带上 key/name：同一 URL 被不同客户端用不同 key 配置时，只按 URL 建键会把
+  // 先到者的 sourceKey 串给后到者，换源面板按 key 匹配不到结果。
+  const urls = sources
+    .map((s) => `${s.key}\u0001${s.name}\u0001${s.url.replace(/\/+$/, '')}`)
+    .sort()
+    .join('|');
   return `search:${wd}\n${filterAdult ? 1 : 0}\n${urls}`;
 }
 
@@ -56,7 +61,11 @@ function isTimeoutError(err: unknown): boolean {
  * 整源受 SEARCH_SOURCE_TIMEOUT_MS 总死线约束。
  * 旧版在浏览器里打满 N 个请求（暴露用户 IP、无法缓存、超时失控），现全部上移。
  */
-async function searchSource(source: SourceConfig, wd: string): Promise<SourceSearchOutcome> {
+async function searchSource(
+  source: SourceConfig,
+  wd: string,
+  requestSignal?: AbortSignal
+): Promise<SourceSearchOutcome> {
   const start = Date.now();
   const finish = (outcome: Omit<SourceSearchOutcome, 'ms'>): SourceSearchOutcome => ({
     ...outcome,
@@ -74,6 +83,11 @@ async function searchSource(source: SourceConfig, wd: string): Promise<SourceSea
 
   // 死线到点中断该源所有在途分页请求，避免后台继续空耗
   const controller = new AbortController();
+  // 客户端断开（切走搜索/关页）时立刻中断，不必等各源自己的死线跑满
+  if (requestSignal) {
+    if (requestSignal.aborted) controller.abort();
+    else requestSignal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<SourceSearchOutcome>((resolve) => {
     deadlineTimer = setTimeout(() => {
@@ -222,9 +236,16 @@ export async function POST(req: Request) {
     return NextResponse.json(cached);
   }
 
+  // 客户端断开时中断所有在途源请求：流式与非流式共用同一个取消源
+  const requestController = new AbortController();
+  if (req.signal.aborted) requestController.abort();
+  else req.signal.addEventListener('abort', () => requestController.abort(), { once: true });
+
   const isStream = new URL(req.url).searchParams.get('stream') === '1';
   if (!isStream) {
-    const outcomes = await Promise.all(sources.map((source) => searchSource(source, wd)));
+    const outcomes = await Promise.all(
+      sources.map((source) => searchSource(source, wd, requestController.signal))
+    );
     const payload = aggregateOutcomes(outcomes, wd, filterAdult);
     setCache(cacheKey, payload, SEARCH_CACHE_TTL);
     return NextResponse.json(payload);
@@ -240,6 +261,7 @@ export async function POST(req: Request) {
           controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
         } catch {
           closed = true; // 客户端已断开
+          requestController.abort();
         }
       };
 
@@ -247,7 +269,7 @@ export async function POST(req: Request) {
       const outcomes: SourceSearchOutcome[] = new Array(sources.length);
       await Promise.all(
         sources.map(async (source, i) => {
-          const outcome = await searchSource(source, wd);
+          const outcome = await searchSource(source, wd, requestController.signal);
           outcomes[i] = outcome;
           // 中间结果与最终结果共用去重和过滤规则，避免无关/成人条目短暂出现在页面上。
           const { list } = aggregateOutcomes([outcome], wd, filterAdult);
@@ -262,6 +284,10 @@ export async function POST(req: Request) {
       try {
         controller.close();
       } catch { /* 已断开 */ }
+    },
+    // 客户端断开（换关键词、关闭页面）时中断仍在跑的源，避免后台空耗
+    cancel() {
+      requestController.abort();
     },
   });
 

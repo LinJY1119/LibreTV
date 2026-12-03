@@ -249,8 +249,21 @@ function LiveContent() {
                         : '请先在设置中添加直播源（M3U 订阅）'
                       : playlistsQuery.isLoading
                         ? '频道列表加载中...'
-                        : '从右侧选择一个频道开始观看'}
+                        : failedCount >= sources.length
+                          ? '直播源全部拉取失败'
+                          : '从右侧选择一个频道开始观看'}
                   </p>
+                  {sources.length > 0 &&
+                    !playlistsQuery.isLoading &&
+                    failedCount >= sources.length && (
+                      <button
+                        type="button"
+                        className="text-xs text-accent hover:underline"
+                        onClick={() => void playlistsQuery.refetch()}
+                      >
+                        重试
+                      </button>
+                    )}
                 </div>
               )}
             </div>
