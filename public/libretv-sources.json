@@ -1,0 +1,185 @@
+{
+  "name": "LibreTV 预置源（来自 LXTV-Settings）",
+  "version": 2,
+  "sources": [
+    {
+      "name": "非凡┃影视",
+      "url": "http://cj.ffzyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "👒┃小胡┃资源┃",
+      "url": "http://c.小胡.icu/api.php/provide/vod"
+    },
+    {
+      "name": "🕹️淘片┃采集",
+      "url": "https://taopianapi.com/cjapi/mc/vod/json.html"
+    },
+    {
+      "name": "🥗┃非凡┃资源",
+      "url": "http://ffzy1.tv/api.php/provide/vod"
+    },
+    {
+      "name": "🥑┃量子┃资源",
+      "url": "https://lzizy1.com/api.php/provide/vod"
+    },
+    {
+      "name": "🦁┃四九┃资源",
+      "url": "https://49zy1.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "name": "🛰️飞速┃采集",
+      "url": "https://www.feisuzyapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "name": "🐯┃奇虎┃采集",
+      "url": "https://caiji.qhzyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "⛱┃可可┃采集",
+      "url": "https://kekezy1.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "name": "🐯虎牙采集",
+      "url": "https://www.huyaapi.com/api.php/provide/vod/from/hym3u8"
+    },
+    {
+      "name": "🦊火狐采集",
+      "url": "https://hhzyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "🌪️暴风影音",
+      "url": "https://app.bfzyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "🎏百度┃采集",
+      "url": "https://api.apibdzy.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "name": "🎶明星┃MV",
+      "url": "https://mv.wogg.link/mv/vod"
+    },
+    {
+      "name": "🌟 创享影视",
+      "url": "https://ys.cxkjg.cn/api/provide/vod"
+    },
+    {
+      "name": "📡 金鹰",
+      "url": "https://ys.cxkjg.cn/api/provide/vod?source=2680151544"
+    },
+    {
+      "name": "📡 闪电",
+      "url": "https://ys.cxkjg.cn/api/provide/vod?source=3848762792"
+    },
+    {
+      "name": "📡 非凡",
+      "url": "https://ys.cxkjg.cn/api/provide/vod?source=1840804598"
+    },
+    {
+      "name": "📡 量子",
+      "url": "https://ys.cxkjg.cn/api/provide/vod?source=1470828922"
+    },
+    {
+      "name": "📡 无广有点卡",
+      "url": "https://ys.cxkjg.cn/api/provide/vod?source=4118858385"
+    },
+    {
+      "name": "📡 红牛",
+      "url": "https://ys.cxkjg.cn/api/provide/vod?source=2761253814"
+    },
+    {
+      "name": "📡 光速",
+      "url": "https://ys.cxkjg.cn/api/provide/vod?source=4247318859"
+    },
+    {
+      "name": "📡 速播",
+      "url": "https://ys.cxkjg.cn/api/provide/vod?source=3764664296"
+    },
+    {
+      "name": "影视 • 电影天堂",
+      "url": "http://caiji.dyttzyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "影视 • 天涯",
+      "url": "http://tyyszy.com/api.php/provide/vod"
+    },
+    {
+      "name": "影视 • 量子[直连]",
+      "url": "https://cj.lziapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "影视 • 非凡[直连]",
+      "url": "http://ffzy.tv/api.php/provide/vod"
+    },
+    {
+      "name": "影视 • 卧龙资源[直连]",
+      "url": "https://wolongzyw.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "name": "影视 • 尤酷[直连]",
+      "url": "https://api.ukuapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "name": "影视 • 极速[直连]",
+      "url": "https://jszyapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "name": "影视 • 建安",
+      "url": "http://154.219.117.232:9981/jacloudapi.php/provide/vod"
+    },
+    {
+      "name": "影视 • 金蝉",
+      "url": "https://zy.jinchancaiji.com/api.php/provide/vod"
+    },
+    {
+      "name": "影视 • 小绵阳",
+      "url": "https://vs.okcdn100.top/api.php/provide/vod"
+    },
+    {
+      "name": "影视 • 率率[直连]",
+      "url": "https://suoniapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "name": "百度",
+      "url": "https://api.apibdzy.com/api.php/provide/vod?ac=list"
+    },
+    {
+      "name": "影视 • 暴風[直连]",
+      "url": "https://bfzyapi.com/api.php/provide/vod/?ac=list"
+    }
+  ],
+  "liveSources": [
+    {
+      "name": "live",
+      "url": "https://epg.pw/test_channels.m3u",
+      "epg": "https://epg.cdn.loc.cc/?ch={name}&date={date}"
+    },
+    {
+      "name": "综合直播",
+      "url": "http://193.123.86.190:14888/TV/iptv.php"
+    },
+    {
+      "name": "Kimentanm",
+      "url": "https://ghproxy.net/https://raw.githubusercontent.com/Kimentanm/aptv/master/m3u/iptv.m3u"
+    },
+    {
+      "name": "虎牙一起看",
+      "url": "https://sub.ottiptv.cc/huyayqk.m3u"
+    },
+    {
+      "name": "斗鱼一起看",
+      "url": "https://sub.ottiptv.cc/douyuyqk.m3u"
+    },
+    {
+      "name": "YY轮播",
+      "url": "https://sub.ottiptv.cc/yylunbo.m3u"
+    },
+    {
+      "name": "Kimentanm",
+      "url": "https://down.nigx.cn/raw.githubusercontent.com/Kimentanm/aptv/master/m3u/iptv.m3u"
+    },
+    {
+      "name": "iptv-org.github.io",
+      "url": "https://iptv-org.github.io/iptv/countries/cn.m3u"
+    }
+  ]
+}

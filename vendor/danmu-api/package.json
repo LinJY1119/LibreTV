@@ -1,0 +1,8 @@
+{
+  "name": "danmu-api-vendor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vendored copy of huangxd-/danmu_api (AGPL-3.0). Upstream: https://github.com/huangxd-/danmu_api",
+  "main": "./danmu_api/worker.js"
+}
