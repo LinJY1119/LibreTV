@@ -23,6 +23,7 @@ import { useAuth } from '@/components/auth';
 import { allLiveSources, useAppStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { SmartImage } from '@/components/smart-image';
+import { filterAdultLiveChannels } from '@/lib/live-adult-filter';
 
 /**
  * 直播页：左侧播放器 + 频道信息 + 节目单；右侧频道侧栏。
@@ -87,7 +88,8 @@ function LiveContent() {
         failed++;
         continue;
       }
-      for (const c of result.value.channels) {
+      // 兜底：即使拿到的是缓存中旧的解析结果，也不让成人频道进入列表与分组
+      for (const c of filterAdultLiveChannels(result.value.channels)) {
         if (seen.has(c.url)) continue;
         seen.add(c.url);
         list.push({ ...c, epg: source.epg, sourceUrl: source.url });

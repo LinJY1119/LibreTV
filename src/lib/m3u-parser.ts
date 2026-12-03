@@ -1,4 +1,5 @@
 import type { LiveChannel } from './types';
+import { isAdultLiveChannel } from './live-adult-filter';
 
 /**
  * M3U / M3U8 直播播放列表解析。
@@ -104,14 +105,18 @@ export function parseM3u(content: string, baseUrl?: string): LiveChannel[] {
     const tvgId = attrs['tvg-id'] || undefined;
     const logo = attrs['tvg-logo'] ? normalizeStreamUrl(attrs['tvg-logo'], baseUrl) : undefined;
     const name = cur?.title || nameFromUrl(url);
+    const group = attrs['group-title'] || cur?.extGroup || undefined;
+    const rawName = attrs['tvg-name'] || undefined;
+    // 成人频道在解析阶段直接丢弃：既不进入缓存与测活，也不会出现在频道列表和分组标签里
+    if (isAdultLiveChannel({ name, group, tvgId, rawName })) continue;
     channels.push({
       id: tvgId || stableId(url),
       name,
       url,
       logo,
-      group: attrs['group-title'] || cur?.extGroup || undefined,
+      group,
       tvgId,
-      rawName: attrs['tvg-name'] || undefined,
+      rawName,
     });
   }
 
