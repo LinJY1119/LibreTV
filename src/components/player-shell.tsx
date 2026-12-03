@@ -15,6 +15,7 @@ import { attachVolumeBoost, type VolumeBoostHandle } from '@/lib/volume-boost';
 import { CONTROL_SHOW_CLASS, syncMiniProgressBar } from '@/lib/mini-progress-bar';
 import { loadCacheSettings } from '@/lib/video-cache';
 import { formatTime } from '@/lib/utils';
+import { copyToClipboard } from '@/lib/clipboard';
 import { prefersTouchPointer } from '@/lib/touch-pointer';
 import {
   findActiveSegment,
@@ -118,6 +119,23 @@ interface PlayerShellProps {
   hasNextEpisode?: boolean;
 }
 
+/**
+ * 取出可以直接交给电视/AirPlay 的上游地址：
+ * `/api/proxy?url=...` 需要本站登录 cookie，电视拿不到，必须还原成原始 m3u8。
+ */
+function upstreamMediaUrl(mediaUrl: string): string | null {
+  if (/^https?:\/\//i.test(mediaUrl)) return mediaUrl;
+  if (mediaUrl.startsWith('/api/proxy')) {
+    try {
+      const inner = new URL(mediaUrl, window.location.href).searchParams.get('url');
+      return inner && /^https?:\/\//i.test(inner) ? inner : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export function PlayerShell({
   url,
   title,
@@ -152,6 +170,12 @@ export function PlayerShell({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const artRef = useRef<any>(null);
   const hlsRef = useRef<Hls | null>(null);
+  /**
+   * AirPlay 投屏后改用 Safari 原生 HLS 播放（见 castToDevice）：hls.js 走 ManagedMediaSource，
+   * AirPlay 拿不到可投的视频源只能投声音；原生 HLS 会把地址整个交给电视，画面声音都过去。
+   * 置位后本次会话里换集也保持原生播放。
+   */
+  const airplayNativeRef = useRef(false);
   const volumeBoostRef = useRef<VolumeBoostHandle | null>(null);
   const [error, setError] = useState('');
   const [hint, setHint] = useState('');
@@ -195,6 +219,8 @@ export function PlayerShell({
   const lastPrefetchEnsureRef = useRef(0);
   // setupHls 可能改走代理形式，video:error 重试要用最近一次的地址
   const currentMediaUrlRef = useRef(url);
+  // 单码率源已知的分辨率：用于把「清晰度」项从「仅此一档」刷新成具体值，换集清零
+  const singleQualityHeightRef = useRef(0);
   // 本集的恢复策略实例：跨直连/代理两级重建共享计数
   const recoveryRef = useRef<PlaybackRecovery | null>(null);
   // 自然播完标记，卸载时不回写进度（避免覆盖「已看完」记录）
@@ -216,6 +242,154 @@ export function PlayerShell({
     setHint(text);
     if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
     hintTimerRef.current = setTimeout(() => setHint(''), 2500);
+  };
+
+  /** 可选倍速：与控制栏按钮弹出的菜单保持一致 */
+  const SPEED_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
+
+  const formatRate = (rate: number) => `${Number(rate.toFixed(2))}×`;
+
+  /** 控制栏倍速按钮的 html（ArtPlayer 的 controls.update 只认 html 字符串） */
+  const speedButtonHtml = (rate: number) =>
+    `<span style="font-size:12px;font-weight:600;line-height:1;letter-spacing:-0.2px">${formatRate(rate)}</span>`;
+
+  /**
+   * 只更新倍速按钮里的文字，不走 `controls.update`。
+   * update 的实现是 remove + add（重建整块控件 DOM），会导致控制栏当场收起、
+   * 正在点的按钮消失，观感很差；这里直接改内部 span 的文字。
+   * `art.controls.<name>` 是控件根元素引用，全屏切换重建后由 ArtPlayer 重新赋值。
+   */
+  const syncSpeedControl = (rate: number) => {
+    const controls = artRef.current?.controls as unknown as Record<string, HTMLElement | undefined> | undefined;
+    const label = controls?.speed?.querySelector('span');
+    if (label) label.textContent = formatRate(rate);
+  };
+
+  /**
+   * 控制栏倍速按钮：弹出选项菜单供选择（不再点击循环切换）。
+   * 菜单挂在播放器容器内，全屏时同样可用；点选、点外部或按 Esc 关闭。
+   */
+  const openSpeedMenu = () => {
+    const art = artRef.current;
+    const player = art?.template?.$player as HTMLElement | undefined;
+    const anchorEl = art?.controls?.speed as HTMLElement | undefined;
+    if (!art || !player || !anchorEl) return;
+    player.querySelector('.ltv-speed-menu')?.remove();
+
+    const menu = document.createElement('div');
+    menu.className = 'ltv-speed-menu';
+    menu.setAttribute('role', 'menu');
+    const current = (art.video as HTMLVideoElement | undefined)?.playbackRate ?? 1;
+
+    const onDocPointer = (event: MouseEvent | TouchEvent) => {
+      if (!menu.contains(event.target as Node) && !anchorEl.contains(event.target as Node)) close();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    function close() {
+      document.removeEventListener('pointerdown', onDocPointer);
+      document.removeEventListener('keydown', onKey);
+      art.off?.('fullscreen', close);
+      art.off?.('fullscreenWeb', close);
+      menu.remove();
+    }
+
+    for (const rate of SPEED_RATES) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.setAttribute('role', 'menuitem');
+      item.textContent = formatRate(rate);
+      item.dataset.active = String(Math.abs(rate - current) < 0.01);
+      item.addEventListener('click', () => {
+        const video = artRef.current?.video as HTMLVideoElement | undefined;
+        if (video) video.playbackRate = rate;
+        showHint(`${formatRate(rate)} 倍速`);
+        close();
+      });
+      menu.appendChild(item);
+    }
+
+    player.appendChild(menu);
+    const playerRect = player.getBoundingClientRect();
+    const anchorRect = anchorEl.getBoundingClientRect();
+    const left = anchorRect.left - playerRect.left + anchorRect.width / 2 - menu.offsetWidth / 2;
+    menu.style.left = `${Math.max(8, Math.min(left, playerRect.width - menu.offsetWidth - 8))}px`;
+    menu.style.bottom = `${playerRect.bottom - anchorRect.top + 8}px`;
+
+    // 延迟挂载监听：避免触发本次点击的 pointerdown 立刻把菜单关掉
+    setTimeout(() => {
+      document.addEventListener('pointerdown', onDocPointer);
+      document.addEventListener('keydown', onKey);
+    }, 0);
+    // 全屏切换会移动控件，菜单坐标随之失效
+    art.on('fullscreen', close);
+    art.on('fullscreenWeb', close);
+  };
+
+  /** 清晰度设置项的名字，用于换集/换源时先摘掉旧的那一项 */
+  const QUALITY_SETTING = 'ltv-quality';
+
+  /**
+   * 按当前 HLS 清单同步「清晰度」设置项。
+   * - 多码率（levels ≥ 2）：可选「自动」与各档
+   * - 单码率：仍显示一项，注明只有这一档，让用户知道是源的限制而不是功能缺失
+   * 换集会重建 Hls 实例，所以每次 MANIFEST_PARSED 都先摘后加。
+   */
+  const syncQualitySetting = (hls: Hls) => {
+    const art = artRef.current;
+    if (!art?.setting) return;
+    const setting = art.setting as {
+      find: (name: string) => unknown;
+      remove: (name: string) => void;
+      add: (item: Record<string, unknown>) => void;
+    };
+    if (setting.find(QUALITY_SETTING)) setting.remove(QUALITY_SETTING);
+    const levels = hls.levels ?? [];
+    if (levels.length < 2) {
+      // 单码率清单在 MANIFEST_PARSED 时拿不到分辨率，先显示「仅此一档」，
+      // 之后 LEVEL_LOADED 拿到高度再回来刷新（见 setupHls）
+      const height = levels[0]?.height;
+      const text = height ? `${height}P` : '仅此一档';
+      setting.add({
+        name: QUALITY_SETTING,
+        html: '清晰度',
+        tooltip: height ? `${height}P（仅此一档）` : '仅此一档',
+        selector: [{ html: text, value: 0, default: true }],
+        onSelect() {
+          return text;
+        },
+      });
+      return;
+    }
+    const autoEnabled = hls.autoLevelEnabled;
+    const currentLevel = hls.currentLevel;
+    const label = (level: { height?: number; bitrate?: number } | undefined, index: number) => {
+      if (level?.height) return `${level.height}P`;
+      if (level?.bitrate) return `${Math.round(level.bitrate / 1000)}kbps`;
+      return `档位 ${index + 1}`;
+    };
+    const selector = [
+      { html: '自动', value: -1, default: autoEnabled },
+      ...levels.map((level, index) => ({
+        html: label(level, index),
+        value: index,
+        default: !autoEnabled && currentLevel === index,
+      })),
+    ];
+    const currentLabel = autoEnabled || currentLevel < 0 ? '自动' : label(levels[currentLevel], currentLevel);
+    setting.add({
+      name: QUALITY_SETTING,
+      html: '清晰度',
+      tooltip: currentLabel,
+      selector,
+      onSelect(this: unknown, item: { value: number; html: string }) {
+        const target = Number(item.value);
+        // -1 是 hls.js 的「恢复自动码率」约定值
+        hls.currentLevel = target;
+        return item.html;
+      },
+    });
   };
 
   // 片段缓存开启时调大 hls.js 自身缓冲，缓冲之外的空窗由预取器补齐
@@ -374,6 +548,7 @@ export function PlayerShell({
     restoreCleanupRef.current = null;
     hlsRef.current?.destroy();
     currentMediaUrlRef.current = mediaUrl;
+    singleQualityHeightRef.current = 0;
     const hls = new Hls(buildHlsConfig());
     hlsRef.current = hls;
 
@@ -425,6 +600,8 @@ export function PlayerShell({
         .map((level) => level.height)
         .filter((h): h is number => typeof h === 'number' && h > 0);
       if (heights.length > 0) reportQuality(Math.max(...heights));
+      // 补上「清晰度」选项：多码率可选各档，单码率注明只有一档
+      syncQualitySetting(hls);
       // 进度恢复改由 restoreAndStart 处理：duration 未就绪时不消费标记，挂事件重试
       void restoreAndStart();
     });
@@ -434,7 +611,14 @@ export function PlayerShell({
     // 注意 data.level 是档位下标，分辨率在 levelInfo 上
     hls.on(Hls.Events.LEVEL_LOADED, (_evt, data) => {
       const height = data.levelInfo?.height;
-      if (typeof height === 'number') reportQuality(height);
+      if (typeof height === 'number') {
+        reportQuality(height);
+        // 单码率：拿到分辨率后把「仅此一档」刷新成具体值；每次换集只刷新一次
+        if (hls.levels.length < 2 && singleQualityHeightRef.current !== height) {
+          singleQualityHeightRef.current = height;
+          syncQualitySetting(hls);
+        }
+      }
     });
     // 分片真正进入 MSE buffer 才算媒体恢复：此时视频轨可渲染，错误态可解除
     hls.on(Hls.Events.FRAG_BUFFERED, () => {
@@ -487,6 +671,135 @@ export function PlayerShell({
     });
   };
 
+  /**
+   * 直接把地址交给 <video> 播放。投屏中换集走这里：必须保持原生 HLS，
+   * 切回 hls.js 会让电视又只剩声音。
+   */
+  const setupNative = (video: HTMLVideoElement, mediaUrl: string) => {
+    restoreCleanupRef.current?.();
+    restoreCleanupRef.current = null;
+    hlsRef.current?.destroy();
+    hlsRef.current = null;
+    currentMediaUrlRef.current = mediaUrl;
+    singleQualityHeightRef.current = 0;
+
+    let restoreInFlight = false;
+    const events = ['loadedmetadata', 'durationchange', 'canplay'] as const;
+    const cleanup = () => {
+      events.forEach((event) => video.removeEventListener(event, onRestoreEvent));
+      restoreCleanupRef.current = null;
+    };
+    const restore = async () => {
+      if (restoredRef.current || restoreInFlight) return;
+      const duration = artRef.current?.duration || video.duration || 0;
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      restoreInFlight = true;
+      try {
+        const saved = (await propsRef.current.getRestorePosition?.()) ?? 0;
+        const currentDuration = artRef.current?.duration || video.duration || duration;
+        if (saved > 10 && Number.isFinite(currentDuration) && saved < currentDuration - 2) {
+          if (artRef.current) artRef.current.currentTime = saved;
+          showHint(`已从 ${formatTime(saved)} 继续播放`);
+        }
+        restoredRef.current = true;
+        cleanup();
+        video.play().catch(() => {});
+      } catch {
+        // IndexedDB 读取失败时不阻塞播放，后续事件仍可再次尝试恢复
+      } finally {
+        restoreInFlight = false;
+      }
+    };
+    const onRestoreEvent = () => { void restore(); };
+    events.forEach((event) => video.addEventListener(event, onRestoreEvent));
+    restoreCleanupRef.current = cleanup;
+
+    video.src = mediaUrl;
+    video.load();
+  };
+
+  /** 按当前状态选择加载方式：投屏中一律走原生 HLS，其余走 hls.js */
+  const setupSource = (video: HTMLVideoElement, mediaUrl: string) => {
+    const upstream = airplayNativeRef.current ? upstreamMediaUrl(mediaUrl) : null;
+    if (upstream) setupNative(video, upstream);
+    else setupHls(video, mediaUrl, true);
+  };
+
+  /**
+   * 投屏前切到原生 HLS：停掉 hls.js，把片源地址直接交给 <video>，从原位置、按原倍速接着播。
+   * 必须同步完成（随后要在同一次点击里调起 AirPlay 选择框）。返回是否已切换。
+   */
+  const switchToNativeForAirPlay = (video: HTMLVideoElement): boolean => {
+    if (airplayNativeRef.current || !hlsRef.current) return airplayNativeRef.current;
+    const upstream = upstreamMediaUrl(currentMediaUrlRef.current) ?? upstreamMediaUrl(propsRef.current.url);
+    if (!upstream) return false;
+    const resumeAt = video.currentTime;
+    const wasPaused = video.paused;
+    const rate = video.playbackRate;
+    airplayNativeRef.current = true;
+    restoreCleanupRef.current?.();
+    restoreCleanupRef.current = null;
+    hlsRef.current.destroy();
+    hlsRef.current = null;
+    // 视频缓冲期间的预取会和电视抢带宽：投屏后电视自己拉流，本地不再预取
+    getVideoPrefetcher().stop();
+    video.querySelectorAll('source').forEach((node) => node.remove());
+    video.disableRemotePlayback = false;
+    currentMediaUrlRef.current = upstream;
+    const resume = () => {
+      video.removeEventListener('loadedmetadata', resume);
+      if (Number.isFinite(resumeAt) && resumeAt > 0) video.currentTime = resumeAt;
+      video.playbackRate = rate;
+      if (!wasPaused) video.play().catch(() => {});
+    };
+    video.addEventListener('loadedmetadata', resume);
+    video.src = upstream;
+    video.load();
+    return true;
+  };
+
+  /**
+   * 投屏：Safari 走 AirPlay 选择器，其它浏览器尝试远程播放 API，
+   * 都不支持时把当前集的上游地址复制到剪贴板——电视端播放器多数能直接打开 m3u8。
+   */
+  const castToDevice = async () => {
+    const art = artRef.current;
+    const video = art?.video as
+      | (HTMLVideoElement & {
+          remote?: { prompt: () => Promise<void> };
+          webkitShowPlaybackTargetPicker?: () => void;
+        })
+      | undefined;
+    // Safari：AirPlay 选择器。必须在点击的同步阶段调用（不能放在 await 之后），否则会被拦截。
+    // 先切到原生 HLS：hls.js（ManagedMediaSource）播放的视频 AirPlay 只能投声音
+    if (video && typeof video.webkitShowPlaybackTargetPicker === 'function') {
+      // AirPlay 只传视频本身，网页画的弹幕过不去；要弹幕得用系统的屏幕镜像（整屏原样上电视）
+      if (switchToNativeForAirPlay(video)) {
+        showHint('请在列表里选择电视。投屏不带弹幕，要弹幕可用控制中心的「屏幕镜像」');
+      }
+      video.webkitShowPlaybackTargetPicker();
+      return;
+    }
+    // 其它浏览器的远程播放 API。Chrome 对 hls.js（MSE）播放的视频一律拒绝，
+    // 而且只能投到 Chromecast / Google TV，失败后走下面的兜底
+    if (video?.remote?.prompt && !video.disableRemotePlayback) {
+      try {
+        await video.remote.prompt();
+        return;
+      } catch {
+        // 用户取消、没有可用设备，或浏览器不支持投这类视频
+      }
+    }
+    const target =
+      upstreamMediaUrl(currentMediaUrlRef.current) ?? upstreamMediaUrl(propsRef.current.url) ?? propsRef.current.url;
+    const ok = await copyToClipboard(target);
+    showHint(
+      ok
+        ? '此浏览器无法直接投屏（建议用 Safari 的 AirPlay），已复制播放地址，可粘贴到电视端播放器'
+        : '此浏览器无法直接投屏，建议用 iPad / Mac 的 Safari 通过 AirPlay 投屏',
+    );
+  };
+
   /** 换集：重置每集状态并切换到新 HLS 源（不重建 ArtPlayer）。 */
   const loadEpisode = (targetUrl: string) => {
     if (!targetUrl) return;
@@ -509,7 +822,7 @@ export function PlayerShell({
     setShowPoster(true);
     const art = artRef.current;
     if (!art) return;
-    setupHls(art.video, targetUrl, true);
+    setupSource(art.video, targetUrl);
   };
 
   // —— 创建播放器（仅一次，挂载即创建） ——
@@ -543,7 +856,7 @@ export function PlayerShell({
       autoplay: true,
       pip: true,
       autoMini: true,
-      screenshot: true,
+      screenshot: false,
       setting: true,
       playbackRate: true,
       aspectRatio: true,
@@ -558,7 +871,7 @@ export function PlayerShell({
       mutex: true,
       backdrop: true,
       playsInline: true,
-      airplay: true,
+      airplay: false,
       hotkey: false,
       theme: '#2563eb',
       lang: navigator.language.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en',
@@ -585,6 +898,28 @@ export function PlayerShell({
             if (propsRef.current.hasNextEpisode) propsRef.current.onNextEpisode?.();
           },
         },
+        {
+          // 倍速：设置菜单里本来就有一份完整列表，但那份藏得深，
+          // 控制栏放一个按钮，点开直接选。
+          name: 'speed',
+          index: 22,
+          position: 'right',
+          html: speedButtonHtml(1),
+          tooltip: '倍速',
+          click: () => {
+            openSpeedMenu();
+          },
+        },
+        {
+          name: 'cast',
+          index: 23,
+          position: 'right',
+          html: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><path fill="currentColor" d="M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11zm20-7H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></svg>',
+          tooltip: '投屏',
+          click: () => {
+            void castToDevice();
+          },
+        },
       ],
       // 弹幕：数据由 /api/danmaku 提供，插件自带控制栏显示开关。
       // emitter 关掉（本站不提供发送弹幕），初始可见性沿用本机上次选择。
@@ -603,7 +938,7 @@ export function PlayerShell({
       ],
       customType: {
         m3u8: (video: HTMLVideoElement, mediaUrl: string) => {
-          setupHls(video, mediaUrl, true);
+          setupSource(video, mediaUrl);
         },
       },
     });
@@ -651,7 +986,11 @@ export function PlayerShell({
     // 全屏切换 / 播放器尺寸变化会重建控件，色带随之被清掉，这里补一次重绘
     art.on('fullscreen', renderSkipMarks);
     art.on('fullscreenWeb', renderSkipMarks);
-    art.on('resize', renderSkipMarks);
+    art.on('resize', () => {
+      renderSkipMarks();
+      // 全屏切换会重建控件，倍速按钮的 html 回到初值，这里补一次当前倍速
+      syncSpeedControl(art.video?.playbackRate ?? 1);
+    });
 
     /**
      * 倍速跨集保持（issue #955）。
@@ -671,6 +1010,8 @@ export function PlayerShell({
       if (video && video.playbackRate !== video.defaultPlaybackRate) {
         video.defaultPlaybackRate = video.playbackRate;
       }
+      // 控制栏倍速按钮跟随：设置菜单里改倍速、移动端长按 3 倍速都会走到这里
+      if (video) syncSpeedControl(video.playbackRate);
     });
 
     // 播放页「记录当前」需要精确时间：不能依赖 5s 节流的 onTimeUpdate
@@ -740,7 +1081,7 @@ export function PlayerShell({
       if (!playbackStartedRef.current && !videoErrorRetryUsedRef.current) {
         videoErrorRetryUsedRef.current = true;
         showHint('播放异常，正在重试...');
-        setupHls(art.video, currentMediaUrlRef.current, true);
+        setupSource(art.video, currentMediaUrlRef.current);
         return;
       }
       setError('视频播放失败，请尝试其他视频源');

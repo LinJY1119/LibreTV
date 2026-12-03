@@ -218,3 +218,37 @@ body {
     min-width: 40px !important;
   }
 }
+
+/* 播放器控制栏「倍速」按钮弹出的选项菜单（挂在播放器容器内，全屏同样可用） */
+.ltv-speed-menu {
+  position: absolute;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  min-width: 76px;
+  border-radius: 8px;
+  background: rgb(var(--c-surface-raised));
+  border: 1px solid rgb(var(--c-line));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.ltv-speed-menu button {
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: rgb(var(--c-content));
+  text-align: center;
+  cursor: pointer;
+}
+
+.ltv-speed-menu button:hover {
+  background: rgb(var(--c-chip));
+}
+
+.ltv-speed-menu button[data-active='true'] {
+  color: rgb(var(--c-accent));
+  font-weight: 600;
+}

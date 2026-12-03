@@ -14,8 +14,17 @@ import {
 } from '@/lib/douban-categories';
 import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@/lib/recommendation-pages';
 import { DoubanCard } from './video-card';
+import { DoubanDetail } from './douban-detail';
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+/** 豆瓣条目（数字 id）点开先看简介短评；百度榜等非豆瓣条目直接搜索 */
+function useDoubanDetail(onPick: (title: string) => void) {
+  const [detail, setDetail] = useState<DoubanItem | null>(null);
+  const open = (item: DoubanItem) => (/^\d{4,12}$/.test(item.id) ? setDetail(item) : onPick(item.title));
+  const panel = <DoubanDetail item={detail} onClose={() => setDetail(null)} onPick={onPick} />;
+  return [open, panel] as const;
+}
 
 /** 首页推荐区：数据源由设置决定（豆瓣热门 / Bangumi 新番放送 / 影视热榜），二选一展示 */
 export function RecommendSection({ onPick }: { onPick: (title: string) => void }) {
@@ -34,6 +43,7 @@ export function RecommendSection({ onPick }: { onPick: (title: string) => void }
  * 空页/完全重复页停止；下一页失败时保留现有卡片，用户可以重试。
  */
 function DoubanView({ onPick }: { onPick: (title: string) => void }) {
+  const [openDetail, detailPanel] = useDoubanDetail(onPick);
   const rawCategories = useAppStore((s) => s.doubanCategories);
   // 编辑中的空名称/空标签条目不会进入首页；填完即自动生效
   const categories = useMemo(() => normalizeDoubanCategories(rawCategories), [rawCategories]);
@@ -154,7 +164,7 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
       ) : (
         <div data-recommendation-grid className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
           {items.map((item) => (
-            <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
+            <DoubanCard key={item.id} item={item} onClick={() => openDetail(item)} />
           ))}
         </div>
       )}
@@ -174,6 +184,7 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
           )}
         </div>
       )}
+      {detailPanel}
     </section>
   );
 }
@@ -233,6 +244,7 @@ const HOT_LISTS = [
 
 /** 影视热榜（60s API）：豆瓣五个周榜 + 百度热播剧，chips 切换 */
 function HotListView({ onPick }: { onPick: (title: string) => void }) {
+  const [openDetail, detailPanel] = useDoubanDetail(onPick);
   const [listId, setListId] = useState(HOT_LISTS[0].id);
 
   const query = useQuery({
@@ -259,10 +271,11 @@ function HotListView({ onPick }: { onPick: (title: string) => void }) {
       ) : (
         <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
           {items.map((item) => (
-            <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
+            <DoubanCard key={item.id} item={item} onClick={() => openDetail(item)} />
           ))}
         </div>
       )}
+      {detailPanel}
     </section>
   );
 }

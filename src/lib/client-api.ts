@@ -1,6 +1,7 @@
 'use client';
 
 import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult } from './types';
+import type { DoubanSubject } from './douban-subject';
 
 /**
  * 客户端 API 封装。401 时触发全局事件打开登录框，
@@ -200,6 +201,10 @@ export const api = {
     const sp = new URLSearchParams({ type, tag, pageStart: String(pageStart), pageSize: String(pageSize) });
     return request<DoubanResponse>(`/api/douban?${sp.toString()}`, { signal });
   },
+
+  /** 豆瓣条目详情（简介 + 热门短评），首页推荐卡片的详情弹窗用 */
+  doubanSubject: (id: string, signal?: AbortSignal) =>
+    request<DoubanSubject>(`/api/douban/subject?${new URLSearchParams({ id }).toString()}`, { signal }),
 
   /** Bangumi 每日放送（免 key），首页推荐的另一数据源 */
   bangumiCalendar: (signal?: AbortSignal) => request<BangumiCalendarResponse>('/api/bangumi/calendar', { signal }),
